@@ -2,7 +2,7 @@
  * Gemeinsame Artikel-Stammdaten (Name je EAN) für Wareneingang und Protokoll-Korrekturen.
  * Pfad: tenants/{tenantId}/product_master/{ean}
  */
-import { getNamedTenantCollection } from './tenant-db.js';
+import { getNamedTenantCollection, normalizeTenantId } from './tenant-db.js';
 import { sanitizeProductName } from './utils.js';
 import { addPendingSync } from './sync.js';
 
@@ -16,20 +16,31 @@ export function cleanProductEan(raw) {
   return String(raw || '').replace(/\D/g, '');
 }
 
-export function readLocalProductMaster() {
+export function productMasterStorageKey(tenantId) {
+  const cleanTenant = normalizeTenantId(tenantId);
+  return cleanTenant ? `${PRODUCT_MASTER_STORAGE_KEY}.${cleanTenant}` : '';
+}
+
+export function readLocalProductMaster(tenantId) {
+  const storageKey = productMasterStorageKey(tenantId);
+  if (!storageKey) return {};
   try {
-    return JSON.parse(localStorage.getItem(PRODUCT_MASTER_STORAGE_KEY) || '{}') || {};
+    return JSON.parse(localStorage.getItem(storageKey) || '{}') || {};
   } catch (err) {
     console.warn('[HofSync] Lokale Artikeldaten konnten nicht gelesen werden:', err);
     return {};
   }
 }
 
-function writeLocalProductMasterMap(value) {
+export function writeLocalProductMasterMap(value, tenantId) {
+  const storageKey = productMasterStorageKey(tenantId);
+  if (!storageKey) return false;
   try {
-    localStorage.setItem(PRODUCT_MASTER_STORAGE_KEY, JSON.stringify(value || {}));
+    localStorage.setItem(storageKey, JSON.stringify(value || {}));
+    return true;
   } catch (err) {
     console.warn('[HofSync] Lokale Artikeldaten konnten nicht gespeichert werden:', err);
+    return false;
   }
 }
 
@@ -43,12 +54,14 @@ function resolveDaysFresh(product = {}) {
   return DEFAULT_DAYS_FRESH;
 }
 
-export function writeLocalProductMasterEntry(product = {}) {
+export function writeLocalProductMasterEntry(product = {}, tenantId = product.tenantId) {
+  const cleanTenant = normalizeTenantId(tenantId);
+  if (!cleanTenant) return null;
   const rawId = String(product.barcode || product.ean || product.id || '').trim();
   const barcode = cleanProductEan(rawId) || rawId;
   const name = sanitizeProductName(product.name || product.articleName || product.produkt || '');
   if (!barcode || !name) return null;
-  const productMaster = readLocalProductMaster();
+  const productMaster = readLocalProductMaster(cleanTenant);
   const category = resolveCategory(product);
   const entry = {
     id: barcode,
@@ -74,7 +87,7 @@ export function writeLocalProductMasterEntry(product = {}) {
       einzelBarcode: barcode,
     };
   }
-  writeLocalProductMasterMap(productMaster);
+  writeLocalProductMasterMap(productMaster, cleanTenant);
   return entry;
 }
 
@@ -119,7 +132,7 @@ export async function persistProductMasterToFirestore(tenantId, product = {}, ed
   const doc = buildProductMasterDoc(id, product, editorLabel);
   if (!id || !doc) return null;
   // Lokal immer zuerst — UI darf nicht auf Firestore warten.
-  writeLocalProductMasterEntry(doc);
+  writeLocalProductMasterEntry(doc, id);
 
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
   if (offline) {
@@ -163,7 +176,7 @@ export async function hydrateProductMasterFromFirestore(tenantId) {
       }
       throw err;
     }
-    const local = readLocalProductMaster();
+    const local = readLocalProductMaster(id);
     (snap?.docs || []).forEach((docSnap) => {
       const data = docSnap.data ? docSnap.data() : (docSnap || {});
       const ean = cleanProductEan(data.ean || docSnap.id);
@@ -184,7 +197,7 @@ export async function hydrateProductMasterFromFirestore(tenantId) {
         createdAt: data.createdAt || undefined,
       };
     });
-    writeLocalProductMasterMap(local);
+    writeLocalProductMasterMap(local, id);
     return (snap?.docs || []).length;
   } catch (err) {
     if (isFirestoreReadDenied(err)) {

@@ -11,6 +11,7 @@ import {
   cleanProductEan,
   writeLocalProductMasterEntry,
   readLocalProductMaster,
+  productMasterStorageKey,
   PRODUCT_MASTER_STORAGE_KEY,
 } from '../web/product-master.js';
 import { lookupCatalogEan } from '../web/catalog-ean.js';
@@ -36,18 +37,42 @@ describe('Manuelle EAN → Stammdaten', () => {
   });
 
   it('lernt EAN+Name lokal unter product_master', () => {
+    const tenantId = 'StevesHof_Hauptbetrieb';
     const entry = writeLocalProductMasterEntry({
       ean: '4028332320111',
       name: 'Weißenhorner Paprika Creme',
       brand: 'Weißenhorner',
       category: '🥛MoPro',
-    });
+    }, tenantId);
     assert.equal(entry?.barcode, '4028332320111');
     assert.equal(entry?.name, 'Weißenhorner Paprika Creme');
-    const local = readLocalProductMaster();
+    const local = readLocalProductMaster(tenantId);
     assert.equal(local['4028332320111']?.name, 'Weißenhorner Paprika Creme');
     assert.equal(cleanProductEan('4028 3323 2011 1'), '4028332320111');
-    assert.ok(PRODUCT_MASTER_STORAGE_KEY.includes('productMaster'));
+    assert.equal(localStorage.getItem(PRODUCT_MASTER_STORAGE_KEY), null);
+    assert.ok(productMasterStorageKey(tenantId).includes('productMaster'));
+  });
+
+  it('trennt lokale product_master-Caches je Mandant', () => {
+    writeLocalProductMasterEntry({
+      ean: '4028332320111',
+      name: 'Tenant A Paprika Creme',
+    }, 'StevesHof_Hauptbetrieb');
+    writeLocalProductMasterEntry({
+      ean: '4028332320111',
+      name: 'Tenant B Paprika Creme',
+    }, 'tenant_b_isolation');
+
+    assert.equal(
+      readLocalProductMaster('StevesHof_Hauptbetrieb')['4028332320111']?.name,
+      'Tenant A Paprika Creme',
+    );
+    assert.equal(
+      readLocalProductMaster('tenant_b_isolation')['4028332320111']?.name,
+      'Tenant B Paprika Creme',
+    );
+    assert.deepEqual(readLocalProductMaster(), {});
+    assert.equal(localStorage.getItem(PRODUCT_MASTER_STORAGE_KEY), null);
   });
 
   it('baut Firestore-Doc für product_master/{ean}', () => {
@@ -99,7 +124,7 @@ describe('Manuelle EAN → Stammdaten', () => {
   });
 
   it('EAN-Index liest auch product_master', () => {
-    assert.ok(catalogSrc.includes("getTenantCollection('product_master')"));
+    assert.ok(catalogSrc.includes("loadCatalogCollectionSnap('product_master'"));
     assert.ok(catalogSrc.includes('indexCatalogEanDoc'));
   });
 });
