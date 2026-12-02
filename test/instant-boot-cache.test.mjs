@@ -45,7 +45,7 @@ describe('Instant-Boot Cache-First', () => {
   });
 
   it('bumps SW cache for module-nav zero-flicker release', () => {
-    expect(swJs).to.include("const CACHE_NAME = 'charculogic-v20261110-dashboard-responsive-v1'");
+    expect(swJs).to.include("const CACHE_NAME = 'charculogic-v20261202-product-master-tenant-v1'");
     expect(swJs).to.match(/isStandaloneHtmlDoc/);
   });
 

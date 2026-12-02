@@ -1,8 +1,8 @@
-const CACHE_NAME = 'charculogic-v20261110-dashboard-responsive-v1';
+const CACHE_NAME = 'charculogic-v20261202-product-master-tenant-v1';
 
 const CACHE_SCHEMA = 'p0-mhd-erfasst-korrektur-oct2026';
 /** Release – Remote Neu-Laden-Hinweis für Laden-iPhones (settings/appReload). */
-const RELEASED_AT = '2026-11-05T14:20:00+01:00';
+const RELEASED_AT = '2026-12-02T23:10:00+01:00';
 
 const CRITICAL_ASSETS = [
   '/',

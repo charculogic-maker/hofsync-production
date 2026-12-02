@@ -8,6 +8,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const js = readFileSync(join(root, 'web/customer-orders.js'), 'utf8');
 const css = readFileSync(join(root, 'web/style.css'), 'utf8');
 const html = readFileSync(join(root, 'web/index.html'), 'utf8');
+const app = readFileSync(join(root, 'web/app.js'), 'utf8');
 
 describe('Packtisch Großhändler-Vermerk', () => {
   it('kennt Positionsfelder und Aktionen für Großhändler-Bestellung', () => {
@@ -29,6 +30,6 @@ describe('Packtisch Großhändler-Vermerk', () => {
     assert.match(js, /canMarkWholesalerOnCard/);
     assert.match(js, /expandedWholesalerKeys/);
     assert.match(css, /\.order-line-wholesaler\b/);
-    assert.match(html, /20261025-month-calendar|optional-ready-price|order-activity-log|ready-fields-clarity|packtisch-notes|wholesaler-ordered/);
+    assert.match(app, /sw\.js\?v=20261202-product-master-tenant-v1/);
   });
 });
