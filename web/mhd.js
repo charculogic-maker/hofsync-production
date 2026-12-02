@@ -14,6 +14,7 @@ import {
   setGlobalTenantId,
 } from './tenant-db.js';
 import {
+  getProductMasterStorageKey,
   hydrateProductMasterFromFirestore,
   persistProductMasterToFirestore,
   writeLocalProductMasterEntry,
@@ -1735,7 +1736,6 @@ function refreshMhdToolbarSummary() {
   updateMhdToolbarAccordionMeta();
 }
 const VPE_MASTER_STORAGE_KEY = 'charculogic.vpeMaster.v1';
-const PRODUCT_MASTER_STORAGE_KEY = 'charculogic.productMaster.v1';
 const VPE_MASTER_CSV_URL = 'vpe-master.csv';
 
 /** Praxis-Alias: VPE-EAN → Einzelpackung (TK). */
@@ -2143,6 +2143,7 @@ function resetScanState({ keepLearnOverlay = false } = {}) {
 }
 
 function readLocalMaster(key) {
+  if (!key) return {};
   try {
     return JSON.parse(localStorage.getItem(key) || '{}') || {};
   } catch (err) {
@@ -2152,11 +2153,17 @@ function readLocalMaster(key) {
 }
 
 function writeLocalMaster(key, value) {
+  if (!key) return;
   try {
     localStorage.setItem(key, JSON.stringify(value || {}));
   } catch (err) {
     console.warn('[CharcuLogic Scanner] Lokale Stammdaten konnten nicht gespeichert werden:', err);
   }
+}
+
+function currentProductMasterStorageKey() {
+  const tenantId = canonicalTenantId(mhdState.tenantId || getGlobalTenantId());
+  return getProductMasterStorageKey(tenantId);
 }
 
 function parseCsvRows(text) {
@@ -2349,8 +2356,14 @@ function saveProductMaster(product) {
     window.showToast?.('Bitte Artikelname und Mindesthaltbarkeit angeben.', 'warning');
     return null;
   }
+  const tenantId = canonicalTenantId(mhdState.tenantId || getGlobalTenantId());
+  if (!tenantId) {
+    console.warn('[CharcuLogic] Artikel-Stammdaten ohne Mandant nicht gespeichert.');
+    return null;
+  }
   const category = product.kategorie || product.category || '📦 Trockenware';
   const localEntry = writeLocalProductMasterEntry({
+    tenantId,
     id: barcode,
     barcode,
     ean: barcode,
@@ -2362,13 +2375,11 @@ function saveProductMaster(product) {
     active: product.active !== false,
     createdAt: product.createdAt,
     scanBarcode: product.scanBarcode,
-  });
+  }, tenantId);
   // Sofort im UI sichtbar, auch wenn Firestore noch leer / verzögert ist.
   if (localEntry && !currentDeliveryItemProduct) {
     currentDeliveryItemProduct = localEntry.name;
   }
-  const tenantId = canonicalTenantId(mhdState.tenantId || getGlobalTenantId());
-  if (!tenantId) return localEntry;
   void persistProductMasterToFirestore(tenantId, {
     id: barcode,
     ean: barcode,
@@ -2703,7 +2714,7 @@ function searchReceivingArticlesByName(query = '', limit = 8) {
       });
     }
   });
-  const productMaster = readLocalMaster(PRODUCT_MASTER_STORAGE_KEY);
+  const productMaster = readLocalMaster(currentProductMasterStorageKey());
   Object.values(productMaster).forEach((entry) => {
     if (String(entry.name || '').toLowerCase().includes(needle)) push({ ...entry, source: 'lokale-stammdaten' });
   });
@@ -2753,7 +2764,7 @@ function lookupScannedProduct(scannedCode) {
     return { ...vpeMaster[key], barcode: primary, existingProduct, isVpe: true, source: 'vpe-stammdaten' };
   }
 
-  const productMaster = readLocalMaster(PRODUCT_MASTER_STORAGE_KEY);
+  const productMaster = readLocalMaster(currentProductMasterStorageKey());
   for (const key of keys) {
     if (!productMaster[key]) continue;
     const entry = productMaster[key];
@@ -4179,15 +4190,17 @@ function rememberCategoryForBarcode(product = {}, barcode, kategorie) {
   const name = product.name || product.produkt || '';
   const brand = product.brand || product.marke || '';
 
-  const productMaster = readLocalMaster(PRODUCT_MASTER_STORAGE_KEY);
+  const productMasterStorageKey = currentProductMasterStorageKey();
+  const productMaster = readLocalMaster(productMasterStorageKey);
   productMaster[clean] = {
     ...(productMaster[clean] || {}),
+    tenantId: canonicalTenantId(mhdState.tenantId || getGlobalTenantId()),
     barcode: clean,
     name: productMaster[clean]?.name || name,
     brand: productMaster[clean]?.brand || brand,
     category: kategorie,
   };
-  writeLocalMaster(PRODUCT_MASTER_STORAGE_KEY, productMaster);
+  writeLocalMaster(productMasterStorageKey, productMaster);
 
   const vpeMaster = readLocalMaster(VPE_MASTER_STORAGE_KEY);
   if (vpeMaster[clean] || product.isVpe) {
@@ -7046,7 +7059,7 @@ async function updateRecentReceiptCategory(id) {
 async function collectStammdatenEntries() {
   // product_master (lokal + Cloud) ist die Quelle für gelernte EANs aus dem Wareneingang.
   await refreshSharedProductMaster();
-  const local = readLocalMaster(PRODUCT_MASTER_STORAGE_KEY);
+  const local = readLocalMaster(currentProductMasterStorageKey());
   const byId = new Map();
   Object.entries(local).forEach(([id, entry]) => {
     const name = String(entry?.name || entry?.articleName || '').trim();
@@ -7095,13 +7108,15 @@ async function renameStammdatenEntry(entry, nextName) {
     window.showToast?.('Bitte einen Namen eintragen.', 'warning');
     return;
   }
-  const local = readLocalMaster(PRODUCT_MASTER_STORAGE_KEY);
+  const productMasterStorageKey = currentProductMasterStorageKey();
+  const local = readLocalMaster(productMasterStorageKey);
   if (local[entry.id]) {
     local[entry.id] = { ...local[entry.id], name, articleName: name };
-    writeLocalMaster(PRODUCT_MASTER_STORAGE_KEY, local);
+    writeLocalMaster(productMasterStorageKey, local);
   }
   if (entry.ean) {
-    writeLocalProductMasterEntry({ ean: entry.ean, barcode: entry.ean, name });
+    const tenantId = canonicalTenantId(mhdState.tenantId || getGlobalTenantId());
+    writeLocalProductMasterEntry({ tenantId, ean: entry.ean, barcode: entry.ean, name }, tenantId);
   }
   const firebaseApi = mhdState.getFirebase?.() || (typeof globalThis.firebase !== 'undefined' ? globalThis.firebase : null);
   const user = await ensureDeliveryNoteAuth(firebaseApi);

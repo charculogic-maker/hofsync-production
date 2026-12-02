@@ -71,7 +71,7 @@ describe('Dev-Dashboard responsive desktop-only filter', () => {
   });
 
   it('hebt den Service-Worker-Cache für diese Änderung an', () => {
-    expect(sw).to.include("const CACHE_NAME = 'charculogic-v20261110-dashboard-responsive-v1'");
-    expect(app).to.include('sw.js?v=20261110-dashboard-responsive-v1');
+    expect(sw).to.include("const CACHE_NAME = 'charculogic-v20261202-product-master-tenant-v1'");
+    expect(app).to.include('sw.js?v=20261202-product-master-tenant-v1');
   });
 });

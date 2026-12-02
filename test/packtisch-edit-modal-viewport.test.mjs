@@ -8,6 +8,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const css = readFileSync(join(root, 'web/style.css'), 'utf8');
 const js = readFileSync(join(root, 'web/customer-orders.js'), 'utf8');
 const html = readFileSync(join(root, 'web/index.html'), 'utf8');
+const app = readFileSync(join(root, 'web/app.js'), 'utf8');
 
 describe('Packtisch Edit-Modal Viewport', () => {
   it('vermeidet transform in page fadeIn (kein Fixed-Containing-Block)', () => {
@@ -24,7 +25,7 @@ describe('Packtisch Edit-Modal Viewport', () => {
 
   it('hat Edit-Modal-Markup und Cache-Buster', () => {
     assert.match(html, /id="order-edit-modal"/);
-    assert.match(html, /20261025-month-calendar|ready-fields-clarity|pickup-tbd|packtisch-ux|optional-ready-price|order-activity-log|ready-fields-clarity|packtisch-notes|wholesaler-ordered/);
+    assert.match(app, /sw\.js\?v=20261202-product-master-tenant-v1/);
   });
 
   it('stellt Positionen und Änderungsnotiz oben im Edit-Modal bereit', () => {

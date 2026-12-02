@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   buildProductMasterDoc,
   cleanProductEan,
+  getProductMasterStorageKey,
   writeLocalProductMasterEntry,
   readLocalProductMaster,
   PRODUCT_MASTER_STORAGE_KEY,
@@ -37,17 +38,57 @@ describe('Manuelle EAN → Stammdaten', () => {
 
   it('lernt EAN+Name lokal unter product_master', () => {
     const entry = writeLocalProductMasterEntry({
+      tenantId: 'StevesHof_Hauptbetrieb',
       ean: '4028332320111',
       name: 'Weißenhorner Paprika Creme',
       brand: 'Weißenhorner',
       category: '🥛MoPro',
-    });
+    }, 'StevesHof_Hauptbetrieb');
     assert.equal(entry?.barcode, '4028332320111');
     assert.equal(entry?.name, 'Weißenhorner Paprika Creme');
-    const local = readLocalProductMaster();
+    const local = readLocalProductMaster('StevesHof_Hauptbetrieb');
     assert.equal(local['4028332320111']?.name, 'Weißenhorner Paprika Creme');
     assert.equal(cleanProductEan('4028 3323 2011 1'), '4028332320111');
     assert.ok(PRODUCT_MASTER_STORAGE_KEY.includes('productMaster'));
+  });
+
+  it('trennt lokale product_master-Stammdaten strikt nach Mandant', () => {
+    writeLocalProductMasterEntry({
+      tenantId: 'StevesHof_Hauptbetrieb',
+      ean: '4006040007999',
+      name: 'Steves Hof Bionella',
+    }, 'StevesHof_Hauptbetrieb');
+    writeLocalProductMasterEntry({
+      tenantId: 'tenant_b_isolation',
+      ean: '4006040007999',
+      name: 'Tenant B Schokocreme',
+    }, 'tenant_b_isolation');
+
+    assert.equal(
+      readLocalProductMaster('StevesHof_Hauptbetrieb')['4006040007999']?.name,
+      'Steves Hof Bionella',
+    );
+    assert.equal(
+      readLocalProductMaster('tenant_b_isolation')['4006040007999']?.name,
+      'Tenant B Schokocreme',
+    );
+    assert.notEqual(
+      getProductMasterStorageKey('StevesHof_Hauptbetrieb'),
+      getProductMasterStorageKey('tenant_b_isolation'),
+    );
+  });
+
+  it('migriert nur legacy product_master-Einträge mit passender tenantId', () => {
+    globalThis.localStorage.setItem(PRODUCT_MASTER_STORAGE_KEY, JSON.stringify({
+      111: { tenantId: 'StevesHof_Hauptbetrieb', ean: '111', name: 'Eigener Artikel' },
+      222: { tenantId: 'tenant_b_isolation', ean: '222', name: 'Fremder Artikel' },
+      333: { ean: '333', name: 'Alter Eintrag ohne Mandant' },
+    }));
+
+    const local = readLocalProductMaster('StevesHof_Hauptbetrieb');
+    assert.equal(local['111']?.name, 'Eigener Artikel');
+    assert.equal(local['222'], undefined);
+    assert.equal(local['333'], undefined);
   });
 
   it('baut Firestore-Doc für product_master/{ean}', () => {
@@ -99,7 +140,7 @@ describe('Manuelle EAN → Stammdaten', () => {
   });
 
   it('EAN-Index liest auch product_master', () => {
-    assert.ok(catalogSrc.includes("getTenantCollection('product_master')"));
+    assert.ok(catalogSrc.includes("loadCatalogCollectionSnap('product_master'"));
     assert.ok(catalogSrc.includes('indexCatalogEanDoc'));
   });
 });

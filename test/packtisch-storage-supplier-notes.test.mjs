@@ -9,6 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const js = readFileSync(join(root, 'web/customer-orders.js'), 'utf8');
 const html = readFileSync(join(root, 'web/index.html'), 'utf8');
 const css = readFileSync(join(root, 'web/style.css'), 'utf8');
+const app = readFileSync(join(root, 'web/app.js'), 'utf8');
 const sw = readFileSync(join(root, 'web/sw.js'), 'utf8');
 const require = createRequire(import.meta.url);
 const notifications = require(join(root, 'functions/orderNotifications.js'));
@@ -58,7 +59,7 @@ describe('Packtisch Lagerort & Großhändler-Datalist', () => {
   });
 
   it('hebt Service-Worker-Cache für Packtisch-Notizen an', () => {
-    assert.match(sw, /charculogic-v20261110-dashboard-responsive-v1/);
-    assert.match(html, /20261025-month-calendar|ready-fields-clarity|pickup-tbd|packtisch-ux|optional-ready-price|order-activity-log|packtisch-notes|wholesaler-ordered/);
+    assert.match(sw, /charculogic-v20261202-product-master-tenant-v1/);
+    assert.match(app, /sw\.js\?v=20261202-product-master-tenant-v1/);
   });
 });

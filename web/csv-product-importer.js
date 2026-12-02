@@ -320,9 +320,9 @@ export async function importProductMasterRows({
       chunk.forEach((doc) => {
         const ref = db.collection('tenants').doc(id).collection('product_master').doc(doc.ean);
         batch.set(ref, doc, { merge: true });
-        writeLocalProductMasterEntry(doc);
       });
       await batch.commit();
+      chunk.forEach((doc) => writeLocalProductMasterEntry(doc, id));
       done += chunk.length;
       if (typeof onProgress === 'function') onProgress(done, docs.length);
     }

@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(root, 'web/index.html'), 'utf8');
 const css = readFileSync(join(root, 'web/style.css'), 'utf8');
+const app = readFileSync(join(root, 'web/app.js'), 'utf8');
 const sw = readFileSync(join(root, 'web/sw.js'), 'utf8');
 
 describe('Packtisch Abholbereit-Felder klar abgegrenzt', () => {
@@ -27,7 +28,7 @@ describe('Packtisch Abholbereit-Felder klar abgegrenzt', () => {
   it('hat eigene Panel-Styles und Cache-Buster', () => {
     assert.match(css, /\.customer-order-ready-panel\b/);
     assert.match(css, /\.customer-order-ready-title\b/);
-    assert.match(sw, /charculogic-v20261110-dashboard-responsive-v1/);
-    assert.match(html, /20261025-month-calendar/);
+    assert.match(sw, /charculogic-v20261202-product-master-tenant-v1/);
+    assert.match(app, /sw\.js\?v=20261202-product-master-tenant-v1/);
   });
 });
