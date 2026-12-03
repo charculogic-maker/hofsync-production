@@ -38,6 +38,8 @@ import {
 } from './helpers/rules-test-env.mjs';
 import { arrayUnion, serverTimestamp } from 'firebase/firestore';
 
+const PLATFORM_DEV_ADMIN_UID = 'VYwMy5IAlAR26pj8ZbFfc5PNdou2';
+
 describe('Firebase Security Rules (Custom Claims only)', function () {
   this.timeout(15000);
 
@@ -886,7 +888,6 @@ describe('Firebase Security Rules (Custom Claims only)', function () {
   });
 
   describe('TEST CASE 8: Tenant root status & delete (platform admin)', () => {
-    const PLATFORM_DEV_ADMIN_UID = 'VYwMy5IAlAR26pj8ZbFfc5PNdou2';
     const tenantRootPath = `tenants/${TENANTS.TENANT_B}`;
 
     const sampleTenantRoot = (overrides = {}) => ({
@@ -1106,6 +1107,29 @@ describe('Firebase Security Rules (Custom Claims only)', function () {
         updatedAt: serverTimestamp(),
         updatedBy: 'Admin',
       });
+    });
+
+    it('allows only platform admins to request remote app reload', async () => {
+      const path = tenantDocPath(TENANTS.STEVES_HOF, 'settings', 'appReload');
+      const payload = {
+        tenantId: TENANTS.STEVES_HOF,
+        required: true,
+        requestId: 'reload-rules-test',
+        message: 'Bitte offene Eingaben speichern. Danach App neu laden.',
+        notifyPush: true,
+        requestedAt: serverTimestamp(),
+        requestedBy: 'Platform',
+        updatedAt: serverTimestamp(),
+        updatedBy: 'Platform',
+      };
+
+      const tenantAdmin = authContext(testEnv, 'sh-admin-reload', TENANTS.STEVES_HOF, 'admin');
+      await expectFirestoreDeny(tenantAdmin, path, 'create', payload);
+
+      const platform = testEnv.authenticatedContext(PLATFORM_DEV_ADMIN_UID);
+      await expectFirestoreAllow(platform, path, 'create', payload);
+      await expectFirestoreDeny(tenantAdmin, path, 'delete');
+      await expectFirestoreAllow(platform, path, 'delete');
     });
 
     it('allows tenant admin to create Avery 3475 settings/printer and denies employee', async () => {

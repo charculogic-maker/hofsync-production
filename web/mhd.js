@@ -58,6 +58,7 @@ import {
 import {
   buildFinalizePhaseFailureCopy,
   buildMissingMhdFinalizeMessage,
+  mergeReceivingMhdQuantities,
   shouldBlockDeliveryFinalizeForMissingMhd,
 } from './receiving-finalize.js';
 import { logAndMapOperatorError } from './operator-errors.js';
@@ -273,6 +274,7 @@ const DELIVERY_DRAFT_KEY = 'active';
 let currentDeliveryItems = [];
 let currentDeliveryPhotos = [];
 let activeEditingDraftId = null;
+let activeFinalizeDeliveryId = '';
 let pendingDeliveryDrafts = [];
 let deliveryDraftsUnsubscribe = null;
 /** Letzter Auto-Scan im Wareneingang (für 3s-Mengen-Merge). */
@@ -7535,6 +7537,14 @@ function createDeliveryId() {
   return `lieferung_${Date.now().toString(36)}_${randomPart}`;
 }
 
+function resolveFinalizeDeliveryId(isDraftCompletion = false) {
+  if (isDraftCompletion) return activeEditingDraftId;
+  if (!activeFinalizeDeliveryId) {
+    activeFinalizeDeliveryId = createDeliveryId();
+  }
+  return activeFinalizeDeliveryId;
+}
+
 function syncSupplierCustomFieldVisibility() {
   const selectEl = document.getElementById('we-supplier');
   const wrap = document.getElementById('we-supplier-custom-wrap');
@@ -8233,6 +8243,7 @@ async function persistDeliveryDraftToIndexedDB() {
       head,
       items: currentDeliveryItems,
       photos: currentDeliveryPhotos,
+      deliveryId: activeFinalizeDeliveryId || '',
       savedAt: new Date().toISOString(),
     };
     await new Promise((resolve, reject) => {
@@ -8263,6 +8274,9 @@ async function loadDeliveryDraftFromIndexedDB() {
     db.close();
     if (!payload) return;
     const restoredCount = Array.isArray(payload.items) ? payload.items.length : 0;
+    if (payload.deliveryId && !activeEditingDraftId) {
+      activeFinalizeDeliveryId = String(payload.deliveryId || '').trim();
+    }
     if (Array.isArray(payload.items)) currentDeliveryItems = payload.items;
     if (Array.isArray(payload.photos)) currentDeliveryPhotos = payload.photos;
     if (payload.head) {
@@ -9033,8 +9047,7 @@ function buildMhdRecordFromDeliveryItem(item, head, deliveryId, recordStatus, me
   const postenId = buildMhdBatchDocId(barcode, item.mhdDate);
   const existingBatch = findExistingMhdBatch(barcode, item.mhdDate);
   const manufacturer = String(item.brand || item.herstellerZusatz || item.marke || '').trim();
-  const mergedQty = (existingBatch ? Number(existingBatch.qty ?? existingBatch.menge ?? 0) : 0) + qtyInt;
-  const mergedMenge = (existingBatch ? Number(existingBatch.menge ?? existingBatch.qty ?? 0) : 0) + qtyValue;
+  const merged = mergeReceivingMhdQuantities(existingBatch, deliveryId, { qtyInt, qtyValue });
 
   const record = sanitizeMhdProductRecord({
     id: postenId,
@@ -9055,9 +9068,9 @@ function buildMhdRecordFromDeliveryItem(item, head, deliveryId, recordStatus, me
     tage,
     resttage: tage,
     status: recordStatus,
-    qty: mergedQty,
-    menge: mergedMenge,
-    eingangMenge: mergedMenge,
+    qty: merged.qty,
+    menge: merged.menge,
+    eingangMenge: merged.menge,
     mengeEinheit: qtyUnit,
     einheit: qtyUnit,
     warenKategorie: itemWarenKategorie || head.warenKategorie,
@@ -9090,7 +9103,7 @@ function buildMhdRecordFromDeliveryItem(item, head, deliveryId, recordStatus, me
     delete record.tenantId;
   }
   record._mhdWriteOp = existingBatch ? 'update' : 'set';
-  record._qtyFrom = existingBatch ? Number(existingBatch.qty ?? existingBatch.menge ?? 0) : 0;
+  record._qtyFrom = merged.qtyFrom;
   return record;
 }
 
@@ -9522,6 +9535,7 @@ async function saveDeliveryDraft() {
 function resetReceivingForm() {
   currentDeliveryItems = [];
   currentDeliveryPhotos = [];
+  activeFinalizeDeliveryId = '';
   clearActiveDraftEditing();
 
   const defaults = {
@@ -9863,7 +9877,7 @@ async function finalizeDelivery({ skipReviewPrompt = false } = {}) {
     : null;
   const erfassungsDatum = existingDraft?.erfassungsDatum || new Date().toISOString();
   const completedAt = new Date().toISOString();
-  const deliveryId = isDraftCompletion ? activeEditingDraftId : createDeliveryId();
+  const deliveryId = resolveFinalizeDeliveryId(isDraftCompletion);
 
   const deliveryBundle = buildDeliveryBundlePayload(head, {
     deliveryId,

@@ -9,6 +9,39 @@ import { hasReceivingItemMhd } from './receiving.js';
 /** Schreibreihenfolge: zuerst MHD-Bestand, danach Lieferungsbeleg. */
 export const FINALIZE_WRITE_ORDER = Object.freeze(['mhd_liste', 'wareneingang_lieferungen']);
 
+function finiteNumber(value, fallback = 0) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : fallback;
+}
+
+/**
+ * Lieferschein-Retry nach Teilfehler: gleiche Lieferung darf nicht erneut aufaddieren.
+ * @param {object|null|undefined} existingBatch
+ * @param {string} deliveryId
+ * @param {{ qtyInt?: number, qtyValue?: number }} quantities
+ */
+export function mergeReceivingMhdQuantities(existingBatch, deliveryId, quantities = {}) {
+  const currentQty = existingBatch
+    ? finiteNumber(existingBatch.qty ?? existingBatch.menge, 0)
+    : 0;
+  const currentMenge = existingBatch
+    ? finiteNumber(existingBatch.menge ?? existingBatch.qty, 0)
+    : 0;
+  const existingDeliveryId = String(
+    existingBatch?.lieferungId || existingBatch?.deliveryId || '',
+  ).trim();
+  const sameDeliveryRetry = Boolean(
+    existingBatch && deliveryId && existingDeliveryId === String(deliveryId).trim(),
+  );
+
+  return {
+    qty: sameDeliveryRetry ? currentQty : currentQty + finiteNumber(quantities.qtyInt, 0),
+    menge: sameDeliveryRetry ? currentMenge : currentMenge + finiteNumber(quantities.qtyValue, 0),
+    qtyFrom: currentQty,
+    alreadyApplied: sameDeliveryRetry,
+  };
+}
+
 /**
  * Posten ohne gültiges MHD (Verpackungsdatum fehlt oder unlesbar).
  * @param {Array<{ product?: string, mhdDate?: string }>|null|undefined} items
