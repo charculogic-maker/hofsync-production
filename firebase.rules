@@ -491,6 +491,8 @@ service cloud.firestore {
       // Admin / Plattform: Settings inkl. SMTP-Profil, Rabattstaffel, Rollen-Module, Drucker. Mitarbeiter: nur Lieferanten.
       allow create, update: if request.resource.data.tenantId == tenantId
         && (
+          (isPlatformDevAdmin() && isAppReloadSettings(document))
+          ||
           (
             (isAdmin(tenantId) || isPlatformDevAdmin())
             && (
@@ -500,13 +502,12 @@ service cloud.firestore {
               || isSupplierSettings(document)
               || isDiscountMatrixSettings(document)
               || isRoleModulesSettings(document)
-              || isAppReloadSettings(document)
               || isPrinterSettings(document)
             )
           )
           || (isEmployeeOrAdmin(tenantId) && isSupplierSettings(document))
         );
-      allow delete: if isAdmin(tenantId) || isPlatformDevAdmin();
+      allow delete: if isPlatformDevAdmin() || (isAdmin(tenantId) && document != 'appReload');
     }
 
     match /tenants/{tenantId}/employees/{employeeId} {

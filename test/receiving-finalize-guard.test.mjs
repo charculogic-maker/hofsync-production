@@ -11,6 +11,7 @@ import {
   buildMissingMhdFinalizeMessage,
   countReceivingItemsMissingMhd,
   listReceivingItemsMissingMhd,
+  mergeReceivingMhdQuantities,
   shouldBlockDeliveryFinalizeForMissingMhd,
 } from '../web/receiving-finalize.js';
 
@@ -54,10 +55,33 @@ describe('receiving-finalize MHD gate', () => {
     assert.match(deliveryFail.message, /Lieferungsbeleg/);
   });
 
+  it('does not add MHD quantities again when the same delivery is retried', () => {
+    const firstMerge = mergeReceivingMhdQuantities(
+      { qty: 5, menge: 5, lieferungId: 'lieferung_alt' },
+      'lieferung_neu',
+      { qtyInt: 2, qtyValue: 2 },
+    );
+    assert.equal(firstMerge.qty, 7);
+    assert.equal(firstMerge.menge, 7);
+    assert.equal(firstMerge.alreadyApplied, false);
+
+    const retryMerge = mergeReceivingMhdQuantities(
+      { qty: 7, menge: 7, lieferungId: 'lieferung_neu' },
+      'lieferung_neu',
+      { qtyInt: 2, qtyValue: 2 },
+    );
+    assert.equal(retryMerge.qty, 7);
+    assert.equal(retryMerge.menge, 7);
+    assert.equal(retryMerge.qtyFrom, 7);
+    assert.equal(retryMerge.alreadyApplied, true);
+  });
+
   it('wires hard MHD gate and MHD-first finalize into mhd.js', () => {
     assert.ok(mhdSrc.includes("from './receiving-finalize.js'"));
     assert.ok(mhdSrc.includes('blockFinalizeWhenMhdMissing'));
     assert.ok(mhdSrc.includes('shouldBlockDeliveryFinalizeForMissingMhd'));
+    assert.ok(mhdSrc.includes('resolveFinalizeDeliveryId'));
+    assert.ok(mhdSrc.includes('activeFinalizeDeliveryId'));
     assert.ok(mhdSrc.includes('buildFinalizePhaseFailureCopy'));
     assert.match(
       mhdSrc,

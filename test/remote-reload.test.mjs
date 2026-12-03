@@ -60,7 +60,8 @@ describe('Remote Reload Wiring', () => {
     expect(rules).to.include("'appReload'");
     expect(rules).to.include("'requestId'");
     expect(rules).to.include("'notifyPush'");
-    expect(rules).to.match(/\|\| isAppReloadSettings\(document\)/);
+    expect(rules).to.match(/isPlatformDevAdmin\(\)\s*&&\s*isAppReloadSettings\(document\)/);
+    expect(rules).to.match(/document\s*!=\s*'appReload'/);
   });
 
   it('bindet Admin-UI und Cache-Asset', () => {
