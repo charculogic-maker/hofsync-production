@@ -1140,6 +1140,45 @@ describe('Firebase Security Rules (Custom Claims only)', function () {
       });
     });
 
+    it('allows only Super-Admins to request remote Laden-iPhone reloads', async () => {
+      const reloadPath = tenantDocPath(TENANTS.STEVES_HOF, 'settings', 'appReload');
+      const tenantAdmin = authContext(testEnv, 'sh-admin-reload', TENANTS.STEVES_HOF, 'admin');
+      const superAdmin = testEnv.authenticatedContext('platform-super-reload', {
+        email: 'patrik@charculogic.de',
+        superAdmin: true,
+        tenantId: 'platform',
+        role: 'admin',
+      });
+      const payload = {
+        tenantId: TENANTS.STEVES_HOF,
+        required: true,
+        requestId: 'reload_rules_test',
+        message: 'Bitte App neu laden.',
+        notifyPush: true,
+        requestedBy: 'Plattform',
+        requestedAt: serverTimestamp(),
+        updatedBy: 'Plattform',
+        updatedAt: serverTimestamp(),
+      };
+
+      await expectFirestoreDeny(tenantAdmin, reloadPath, 'create', payload);
+      await seedFirestoreDoc(testEnv, reloadPath, {
+        ...payload,
+        required: false,
+        notifyPush: false,
+        requestedAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      });
+      await expectFirestoreDeny(tenantAdmin, reloadPath, 'update', {
+        required: true,
+        requestId: 'reload_tenant_admin',
+        notifyPush: true,
+      });
+      await expectFirestoreDeny(tenantAdmin, reloadPath, 'delete');
+      await expectFirestoreAllow(superAdmin, reloadPath, 'update', payload);
+      await expectFirestoreAllow(superAdmin, reloadPath, 'delete');
+    });
+
     it('allows tenant admin to read own employees profiles and denies cross-tenant', async () => {
       const employeePath = tenantDocPath(TENANTS.STEVES_HOF, 'employees', 'paddy');
       await seedFirestoreDoc(testEnv, employeePath, {

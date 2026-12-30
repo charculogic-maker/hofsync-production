@@ -36,6 +36,42 @@ export function shouldBlockDeliveryFinalizeForMissingMhd(items) {
 }
 
 /**
+ * Mengen-Merge beim Wareneingang idempotent halten: Wenn derselbe Lieferungs-
+ * Abschluss nach einem Teilfehler erneut versucht wird, darf der bereits
+ * geschriebene MHD-Posten nicht noch einmal aufaddiert werden.
+ *
+ * @param {{ qty?: number, menge?: number, lieferungId?: string }|null|undefined} existingBatch
+ * @param {{ qty: number, menge: number }} incoming
+ * @param {string} deliveryId
+ * @returns {{ qty: number, menge: number, alreadyWrittenForDelivery: boolean }}
+ */
+export function mergeMhdQuantityForDelivery(existingBatch, incoming, deliveryId) {
+  const incomingQty = Number(incoming?.qty);
+  const incomingMenge = Number(incoming?.menge);
+  const previousQty = Number(existingBatch?.qty ?? existingBatch?.menge ?? 0);
+  const previousMenge = Number(existingBatch?.menge ?? existingBatch?.qty ?? 0);
+  const sameDelivery = Boolean(
+    existingBatch
+    && deliveryId
+    && String(existingBatch.lieferungId || '') === String(deliveryId),
+  );
+
+  if (sameDelivery) {
+    return {
+      qty: Number.isFinite(previousQty) ? previousQty : 0,
+      menge: Number.isFinite(previousMenge) ? previousMenge : 0,
+      alreadyWrittenForDelivery: true,
+    };
+  }
+
+  return {
+    qty: (Number.isFinite(previousQty) ? previousQty : 0) + (Number.isFinite(incomingQty) ? incomingQty : 0),
+    menge: (Number.isFinite(previousMenge) ? previousMenge : 0) + (Number.isFinite(incomingMenge) ? incomingMenge : 0),
+    alreadyWrittenForDelivery: false,
+  };
+}
+
+/**
  * Laden-iPhone-Wortlaut: was fehlt, was tun.
  * @param {Array<{ product?: string, mhdDate?: string }>|null|undefined} items
  * @returns {{ title: string, message: string }}
