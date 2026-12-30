@@ -13,6 +13,7 @@ import {
   readLocalProductMaster,
   PRODUCT_MASTER_STORAGE_KEY,
 } from '../web/product-master.js';
+import { setGlobalTenantId } from '../web/tenant-db.js';
 import { lookupCatalogEan } from '../web/catalog-ean.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,6 +22,7 @@ const catalogSrc = readFileSync(path.join(root, 'web/catalog-ean.js'), 'utf8');
 
 describe('Manuelle EAN → Stammdaten', () => {
   beforeEach(() => {
+    setGlobalTenantId('StevesHof_Hauptbetrieb');
     globalThis.localStorage = {
       _data: {},
       getItem(key) {
@@ -99,7 +101,7 @@ describe('Manuelle EAN → Stammdaten', () => {
   });
 
   it('EAN-Index liest auch product_master', () => {
-    assert.ok(catalogSrc.includes("getTenantCollection('product_master')"));
+    assert.ok(catalogSrc.includes("loadCatalogCollectionSnap('product_master'"));
     assert.ok(catalogSrc.includes('indexCatalogEanDoc'));
   });
 });

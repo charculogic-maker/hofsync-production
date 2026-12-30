@@ -15,6 +15,7 @@ import {
 } from './tenant-db.js';
 import {
   hydrateProductMasterFromFirestore,
+  getProductMasterStorageKey,
   persistProductMasterToFirestore,
   writeLocalProductMasterEntry,
 } from './product-master.js';
@@ -58,6 +59,7 @@ import {
 import {
   buildFinalizePhaseFailureCopy,
   buildMissingMhdFinalizeMessage,
+  mergeMhdQuantityForDelivery,
   shouldBlockDeliveryFinalizeForMissingMhd,
 } from './receiving-finalize.js';
 import { logAndMapOperatorError } from './operator-errors.js';
@@ -273,6 +275,7 @@ const DELIVERY_DRAFT_KEY = 'active';
 let currentDeliveryItems = [];
 let currentDeliveryPhotos = [];
 let activeEditingDraftId = null;
+let activeFinalizeDeliveryId = null;
 let pendingDeliveryDrafts = [];
 let deliveryDraftsUnsubscribe = null;
 /** Letzter Auto-Scan im Wareneingang (für 3s-Mengen-Merge). */
@@ -1735,8 +1738,11 @@ function refreshMhdToolbarSummary() {
   updateMhdToolbarAccordionMeta();
 }
 const VPE_MASTER_STORAGE_KEY = 'charculogic.vpeMaster.v1';
-const PRODUCT_MASTER_STORAGE_KEY = 'charculogic.productMaster.v1';
 const VPE_MASTER_CSV_URL = 'vpe-master.csv';
+
+function productMasterStorageKey() {
+  return getProductMasterStorageKey(mhdState.tenantId || getGlobalTenantId());
+}
 
 /** Praxis-Alias: VPE-EAN → Einzelpackung (TK). */
 const RECEIVING_ALIAS_CATALOG = [
@@ -2143,6 +2149,7 @@ function resetScanState({ keepLearnOverlay = false } = {}) {
 }
 
 function readLocalMaster(key) {
+  if (!key) return {};
   try {
     return JSON.parse(localStorage.getItem(key) || '{}') || {};
   } catch (err) {
@@ -2152,6 +2159,7 @@ function readLocalMaster(key) {
 }
 
 function writeLocalMaster(key, value) {
+  if (!key) return;
   try {
     localStorage.setItem(key, JSON.stringify(value || {}));
   } catch (err) {
@@ -2703,7 +2711,7 @@ function searchReceivingArticlesByName(query = '', limit = 8) {
       });
     }
   });
-  const productMaster = readLocalMaster(PRODUCT_MASTER_STORAGE_KEY);
+  const productMaster = readLocalMaster(productMasterStorageKey());
   Object.values(productMaster).forEach((entry) => {
     if (String(entry.name || '').toLowerCase().includes(needle)) push({ ...entry, source: 'lokale-stammdaten' });
   });
@@ -2753,7 +2761,7 @@ function lookupScannedProduct(scannedCode) {
     return { ...vpeMaster[key], barcode: primary, existingProduct, isVpe: true, source: 'vpe-stammdaten' };
   }
 
-  const productMaster = readLocalMaster(PRODUCT_MASTER_STORAGE_KEY);
+  const productMaster = readLocalMaster(productMasterStorageKey());
   for (const key of keys) {
     if (!productMaster[key]) continue;
     const entry = productMaster[key];
@@ -4179,7 +4187,7 @@ function rememberCategoryForBarcode(product = {}, barcode, kategorie) {
   const name = product.name || product.produkt || '';
   const brand = product.brand || product.marke || '';
 
-  const productMaster = readLocalMaster(PRODUCT_MASTER_STORAGE_KEY);
+  const productMaster = readLocalMaster(productMasterStorageKey());
   productMaster[clean] = {
     ...(productMaster[clean] || {}),
     barcode: clean,
@@ -4187,7 +4195,7 @@ function rememberCategoryForBarcode(product = {}, barcode, kategorie) {
     brand: productMaster[clean]?.brand || brand,
     category: kategorie,
   };
-  writeLocalMaster(PRODUCT_MASTER_STORAGE_KEY, productMaster);
+  writeLocalMaster(productMasterStorageKey(), productMaster);
 
   const vpeMaster = readLocalMaster(VPE_MASTER_STORAGE_KEY);
   if (vpeMaster[clean] || product.isVpe) {
@@ -7046,7 +7054,7 @@ async function updateRecentReceiptCategory(id) {
 async function collectStammdatenEntries() {
   // product_master (lokal + Cloud) ist die Quelle für gelernte EANs aus dem Wareneingang.
   await refreshSharedProductMaster();
-  const local = readLocalMaster(PRODUCT_MASTER_STORAGE_KEY);
+  const local = readLocalMaster(productMasterStorageKey());
   const byId = new Map();
   Object.entries(local).forEach(([id, entry]) => {
     const name = String(entry?.name || entry?.articleName || '').trim();
@@ -7095,10 +7103,10 @@ async function renameStammdatenEntry(entry, nextName) {
     window.showToast?.('Bitte einen Namen eintragen.', 'warning');
     return;
   }
-  const local = readLocalMaster(PRODUCT_MASTER_STORAGE_KEY);
+  const local = readLocalMaster(productMasterStorageKey());
   if (local[entry.id]) {
     local[entry.id] = { ...local[entry.id], name, articleName: name };
-    writeLocalMaster(PRODUCT_MASTER_STORAGE_KEY, local);
+    writeLocalMaster(productMasterStorageKey(), local);
   }
   if (entry.ean) {
     writeLocalProductMasterEntry({ ean: entry.ean, barcode: entry.ean, name });
@@ -8233,6 +8241,7 @@ async function persistDeliveryDraftToIndexedDB() {
       head,
       items: currentDeliveryItems,
       photos: currentDeliveryPhotos,
+      deliveryId: activeFinalizeDeliveryId || activeEditingDraftId || '',
       savedAt: new Date().toISOString(),
     };
     await new Promise((resolve, reject) => {
@@ -8265,6 +8274,9 @@ async function loadDeliveryDraftFromIndexedDB() {
     const restoredCount = Array.isArray(payload.items) ? payload.items.length : 0;
     if (Array.isArray(payload.items)) currentDeliveryItems = payload.items;
     if (Array.isArray(payload.photos)) currentDeliveryPhotos = payload.photos;
+    if (!activeEditingDraftId && payload.deliveryId) {
+      activeFinalizeDeliveryId = String(payload.deliveryId || '').trim() || null;
+    }
     if (payload.head) {
       const categoryEl = document.getElementById('we-category');
       const categoryQuickEl = document.getElementById('we-category-quick');
@@ -9033,8 +9045,12 @@ function buildMhdRecordFromDeliveryItem(item, head, deliveryId, recordStatus, me
   const postenId = buildMhdBatchDocId(barcode, item.mhdDate);
   const existingBatch = findExistingMhdBatch(barcode, item.mhdDate);
   const manufacturer = String(item.brand || item.herstellerZusatz || item.marke || '').trim();
-  const mergedQty = (existingBatch ? Number(existingBatch.qty ?? existingBatch.menge ?? 0) : 0) + qtyInt;
-  const mergedMenge = (existingBatch ? Number(existingBatch.menge ?? existingBatch.qty ?? 0) : 0) + qtyValue;
+  const merged = mergeMhdQuantityForDelivery(existingBatch, {
+    qty: qtyInt,
+    menge: qtyValue,
+  }, deliveryId);
+  const mergedQty = merged.qty;
+  const mergedMenge = merged.menge;
 
   const record = sanitizeMhdProductRecord({
     id: postenId,
@@ -9091,6 +9107,7 @@ function buildMhdRecordFromDeliveryItem(item, head, deliveryId, recordStatus, me
   }
   record._mhdWriteOp = existingBatch ? 'update' : 'set';
   record._qtyFrom = existingBatch ? Number(existingBatch.qty ?? existingBatch.menge ?? 0) : 0;
+  record._mhdAlreadyWrittenForDelivery = merged.alreadyWrittenForDelivery === true;
   return record;
 }
 
@@ -9522,6 +9539,7 @@ async function saveDeliveryDraft() {
 function resetReceivingForm() {
   currentDeliveryItems = [];
   currentDeliveryPhotos = [];
+  activeFinalizeDeliveryId = null;
   clearActiveDraftEditing();
 
   const defaults = {
@@ -9863,7 +9881,10 @@ async function finalizeDelivery({ skipReviewPrompt = false } = {}) {
     : null;
   const erfassungsDatum = existingDraft?.erfassungsDatum || new Date().toISOString();
   const completedAt = new Date().toISOString();
-  const deliveryId = isDraftCompletion ? activeEditingDraftId : createDeliveryId();
+  const deliveryId = isDraftCompletion
+    ? activeEditingDraftId
+    : (activeFinalizeDeliveryId || createDeliveryId());
+  if (!isDraftCompletion) activeFinalizeDeliveryId = deliveryId;
 
   const deliveryBundle = buildDeliveryBundlePayload(head, {
     deliveryId,
@@ -9927,8 +9948,10 @@ async function finalizeDelivery({ skipReviewPrompt = false } = {}) {
       const writeOp = record._mhdWriteOp || 'set';
       const qtyFrom = Number(record._qtyFrom);
       const qtyTo = Number(record.qty ?? record.menge ?? 0);
+      const alreadyWrittenForDelivery = record._mhdAlreadyWrittenForDelivery === true;
       delete record._mhdWriteOp;
       delete record._qtyFrom;
+      delete record._mhdAlreadyWrittenForDelivery;
       const auditedRecord = withSanitizedMhdAudit(
         { ...record, updatedAt: serverTimestampFallback(), tenantId: activeTenantId },
         { ...record, updatedAt: completedAt, tenantId: activeTenantId },
@@ -9944,12 +9967,14 @@ async function finalizeDelivery({ skipReviewPrompt = false } = {}) {
         silentPermissionDenied: true,
       });
       saveProductMaster(record);
-      void recordMhdMovement({
-        product: record,
-        qtyFrom: Number.isFinite(qtyFrom) ? qtyFrom : 0,
-        qtyTo: Number.isFinite(qtyTo) ? qtyTo : 0,
-        actionType: writeOp === 'update' ? 'menge' : 'neu',
-      });
+      if (!alreadyWrittenForDelivery) {
+        void recordMhdMovement({
+          product: record,
+          qtyFrom: Number.isFinite(qtyFrom) ? qtyFrom : 0,
+          qtyTo: Number.isFinite(qtyTo) ? qtyTo : 0,
+          actionType: writeOp === 'update' ? 'menge' : 'neu',
+        });
+      }
       return result;
     });
 
